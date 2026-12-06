@@ -1,0 +1,16 @@
+# Secretos y parametros locales: NUNCA al repositorio
+*.parameters.local.json
+*.secret
+*.pfx
+.env
+secrets/
+
+# Terraform / Bicep artefactos
+*.tfstate
+*.tfstate.*
+.terraform/
+*.bicep.json
+
+# Sistema
+.DS_Store
+Thumbs.db
