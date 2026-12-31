@@ -59,9 +59,24 @@ Resultado esperado:
 
 ## 5. Idempotencia
 
-Volver a ejecutar el despliegue no duplica ni rompe nada: Bicep compara
-con lo existente y solo aplica diferencias. Es la prueba de que la
-infraestructura esta descrita como codigo.
+Volver a ejecutar el despliegue no duplica ni rompe nada: Azure Resource
+Manager (modo incremental) compara la plantilla con lo existente y solo aplica
+diferencias. Es la prueba de que la infraestructura esta descrita como codigo.
+
+| Medicion | Valor |
+|---|---|
+| Primer despliegue (con Bastion) | 13 min 20 s |
+| Redespliegue sin cambios | 1 min 30 s |
+
+El Bastion es el 95 % del primer despliegue (12 min 37 s). Que el segundo
+despliegue no lo recree es la evidencia de que no hubo cambios reales.
+
+### Nota sobre what-if
+
+`what-if` reporta `Modify` en varios recursos de red por propiedades que
+Azure calcula (estado del peering, `sku.tier`, ajustes DDoS). El estado real
+coincide con el codigo y el redespliegue no recrea el Bastion. La salida a
+internet por subnet se valida con pruebas desde las VMs (bloque B3).
 
 ## 6. Cambio de DNS (mas adelante, fase 4)
 
@@ -85,14 +100,3 @@ az group delete -n $RG --yes --no-wait
 ```
 
 El Bastion y el NAT Gateway se cobran por hora mientras existan.
-
-## Resultado medido
-
-| Metrica | Valor |
-|---|---|
-| Despliegue completo (11 recursos) | 13 min 20 s segun Azure |
-| De ese tiempo, solo el Bastion | 12 min 37 s |
-| Peering `lim-to-aqp` y `aqp-to-lim` | Connected |
-| NAT Gateway | solo en `snet-lim-clients` |
-
-El Bastion es ~95 % del tiempo: por eso A3 agrega el parametro `deployBastion`.
