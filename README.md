@@ -1,5 +1,6 @@
 # AD multi-sitio en Azure: Lima y Arequipa
 
+Caso de **Andina Logistica** (empresa ficticia, dominio `corp.andina.example`).
 Infraestructura de una empresa con dos sedes: red en Azure en dos regiones,
 Active Directory con un Site por sede y salida a internet controlada.
 
@@ -25,15 +26,17 @@ Diagramas, plan de direccionamiento y decisiones de diseno en
 Azure (VNets, peering, Bastion, NAT Gateway, Key Vault), Bicep,
 PowerShell, Active Directory Domain Services, DNS.
 
+Seguimiento detallado en [docs/plan-de-avance.md](docs/plan-de-avance.md).
+
 ## Fases
 
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Repositorio y diagrama de arquitectura | Hecho |
-| 2 | Bicep de red: VNets, subnets, NSGs, peering, NAT, Bastion | Pendiente |
+| 2 | Bicep de red: VNets, subnets, NSGs, peering, NAT, Bastion | Codigo listo, falta validar en Azure |
 | 3 | Bicep de VMs y Key Vault | Pendiente |
 | 4 | Scripts de AD: bosque, segundo DC, Sites, Site Link | Pendiente |
-| 5 | Prueba de caida de DC1 con tiempos medidos | Pendiente |
+| 5 | Prueba de caida de DC-LIM-01 con tiempos medidos | Pendiente |
 | 6 | Video de la demo y resultados | Pendiente |
 
 ## Resultados medidos
@@ -44,16 +47,20 @@ Se completara con datos reales al terminar las fases 4 y 5:
 |---|---|
 | Tiempo de despliegue completo | _por medir_ |
 | Costo por hora del entorno | _por medir_ |
-| Tiempo de recuperacion tras apagar DC1 | _por medir_ |
+| Tiempo de recuperacion tras apagar DC-LIM-01 | _por medir_ |
 
 ## Estructura
 
 ```
 .
 ├── README.md
-├── docs/arquitectura.md
+├── docs/
+│   ├── arquitectura.md
+│   └── despliegue-fase2.md
 ├── infra/            Bicep (red, VMs, Key Vault)
-│   └── modules/
+│   ├── main.bicep
+│   ├── main.bicepparam
+│   └── modules/      nsg, network-lim, network-aqp, peering, bastion
 └── scripts/          PowerShell para configurar AD
 ```
 
