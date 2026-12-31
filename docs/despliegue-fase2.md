@@ -1,113 +1,160 @@
 # Despliegue de la fase 2 (red)
 
-Despliega: 2 VNets, 4 subnets, 3 NSGs, NAT Gateway, peering en ambos
-sentidos y Bastion. **Todavia no hay VMs** (fase 3).
+**Proyecto:** Andina Logística  
+**Fecha:** 31/12/2026  
+**Suscripción:** Azure for Students  
+**Commit:** `eb74c663`  
+**Estado:** infraestructura de red desplegada y validada.
+
+Esta fase implementa la red de Lima y Arequipa: **2 VNets, 4 subredes, 3 NSG, 2 peerings, NAT Gateway, Azure Bastion y 2 IP públicas**. Las máquinas virtuales y Active Directory corresponden a las siguientes fases.
 
 ## Requisitos
 
-- Azure Cloud Shell (Bash) o Azure CLI con Bicep (`az bicep version`).
-- Una suscripcion con permisos de Contributor sobre el grupo de recursos.
+- Azure Cloud Shell (Bash) y permisos sobre la suscripción.
+- Azure CLI con Bicep.
+- Crédito disponible: Bastion, NAT Gateway e IP públicas pueden generar cargos.
+
+Se trabajó con el código de red del commit `eb74c663`:
+
+```bash
+git clone https://github.com/Pascu25jps/proyecto-ad-sites-azure.git
+cd proyecto-ad-sites-azure
+git checkout eb74c663
+az bicep build --file infra/main.bicep
+az bicep lint --file infra/main.bicep
+```
+
+La plantilla compiló y el linter no mostró advertencias.
 
 ## 1. Grupo de recursos
 
 ```bash
 RG=rg-andina-adsites
-az group create -n $RG -l brazilsouth
+az group create -n "$RG" -l brazilsouth
 ```
+
+Se creó `rg-andina-adsites` en **Brazil South**.
 
 ## 2. Vista previa (sin crear nada)
 
 ```bash
-cd infra
-az deployment group what-if -g $RG -f main.bicep -p main.bicepparam
+az deployment group what-if -g "$RG" \
+  -f infra/main.bicep -p infra/main.bicepparam
 ```
 
-Debe listar solo recursos nuevos (`+ Create`).
+**Resultado obtenido:** Azure indicó `Resource changes: 11 to create`, todos con la acción `+ Create`:
+
+| Recurso | Cantidad |
+|---|---:|
+| Redes virtuales (Lima y Arequipa) | 2 |
+| NSG | 3 |
+| Peering entre sedes (ambos sentidos) | 2 |
+| NAT Gateway | 1 |
+| Azure Bastion (Basic) | 1 |
+| IP públicas (NAT y Bastion) | 2 |
+| **Total** | **11** |
+
+También confirmó las **4 subredes** dentro de las VNets: `snet-lim-servers`, `snet-lim-clients`, `AzureBastionSubnet` y `snet-aqp`. El NAT apareció solo en `snet-lim-clients`. **No se detectaron VMs ni Key Vault** y el comando no creó recursos.
 
 ## 3. Desplegar
 
 ```bash
-az deployment group create -g $RG -f main.bicep -p main.bicepparam \
-  --query "properties.outputs" -o json
+az deployment group create -g "$RG" \
+  -f infra/main.bicep -p infra/main.bicepparam \
+  --query 'properties.outputs' -o json
 ```
 
-El Bastion tarda varios minutos en aprovisionarse; es normal.
+El despliegue terminó correctamente. Se obtuvo:
+
+- **Bastion:** `bastion-lim-prod`.
+- **IP pública del NAT:** `20.226.10.31` (asignada en esta ejecución).
 
 ## 4. Verificar
 
 ```bash
-# Peering en AMBOS sentidos (los dos deben decir Connected)
-az network vnet peering list -g $RG --vnet-name vnet-lim-prod --query "[].{Nombre:name, Estado:peeringState}" -o table
-az network vnet peering list -g $RG --vnet-name vnet-aqp-prod --query "[].{Nombre:name, Estado:peeringState}" -o table
+# Peering en ambos sentidos
+az network vnet peering list -g "$RG" --vnet-name vnet-lim-prod \
+  --query '[].{Nombre:name,Estado:peeringState}' -o table
+az network vnet peering list -g "$RG" --vnet-name vnet-aqp-prod \
+  --query '[].{Nombre:name,Estado:peeringState}' -o table
 
-# NAT solo en la subnet de clientes (las otras deben mostrar vacio)
-az network vnet subnet list -g $RG --vnet-name vnet-lim-prod \
-  --query "[].{Subnet:name, NAT:natGateway.id, NSG:networkSecurityGroup.id}" -o table
+# Subredes, NSG y NAT
+az network vnet subnet list -g "$RG" --vnet-name vnet-lim-prod \
+  --query '[].{Subnet:name,NSG:networkSecurityGroup.id,NAT:natGateway.id}' -o table
+az network vnet subnet list -g "$RG" --vnet-name vnet-aqp-prod \
+  --query '[].{Subnet:name,NSG:networkSecurityGroup.id,NAT:natGateway.id}' -o table
 
-# Bastion
-az network bastion show -g $RG -n bastion-lim-prod --query "{Estado:provisioningState, SKU:sku.name}" -o table
+# Bastion y NAT Gateway
+az network bastion show -g "$RG" -n bastion-lim-prod \
+  --query '{Estado:provisioningState,SKU:sku.name}' -o table
+az network nat gateway show -g "$RG" -n natgw-lim-prod \
+  --query '{Estado:provisioningState}' -o table
 ```
 
-Resultado esperado:
-
-| Comprobacion | Esperado |
+| Comprobación | Resultado |
 |---|---|
-| Peering lim-to-aqp y aqp-to-lim | Connected |
-| NAT | solo en `snet-lim-clients` |
-| NSG | en `snet-lim-servers`, `snet-lim-clients` y `snet-aqp` |
-| Bastion | Succeeded, Basic |
+| Peering Lima ↔ Arequipa | `Connected` en ambos sentidos |
+| NSG | Asociados a `snet-lim-servers`, `snet-lim-clients` y `snet-aqp` |
+| NAT Gateway | Asociado solo a `snet-lim-clients` |
+| Azure Bastion | `Succeeded` · Basic |
+| NAT Gateway | `Succeeded` |
+
+El tráfico real por RDP y la salida a internet se probarán al crear las VMs.
 
 ## 5. Idempotencia
 
-Volver a ejecutar el despliegue no duplica ni rompe nada: Azure Resource
-Manager (modo incremental) compara la plantilla con lo existente y solo aplica
-diferencias. Es la prueba de que la infraestructura esta descrita como codigo.
+Se ejecutó la misma plantilla una segunda vez, sin modificaciones:
 
-| Medicion | Valor |
-|---|---|
-| Primer despliegue (con Bastion) | 13 min 20 s |
-| Redespliegue sin cambios | 1 min 30 s |
+```bash
+time az deployment group create -g "$RG" \
+  -f infra/main.bicep -p infra/main.bicepparam \
+  --query 'properties.provisioningState' -o tsv
+```
 
-El Bastion es el 95 % del primer despliegue (12 min 37 s). Que el segundo
-despliegue no lo recree es la evidencia de que no hubo cambios reales.
+El resultado fue **`Succeeded` en 1 min 32.03 s**. La revisión posterior mostró 9 recursos principales y ambos peerings en `Connected`, sin duplicados observados.
 
 ### Nota sobre what-if
 
-`what-if` reporta `Modify` en varios recursos de red por propiedades que
-Azure calcula (estado del peering, `sku.tier`, ajustes DDoS). El estado real
-coincide con el codigo y el redespliegue no recrea el Bastion. La salida a
-internet por subnet se valida con pruebas desde las VMs (bloque B3).
+El comando utilizado fue `az deployment group what-if -g "$RG" -f infra/main.bicep -p infra/main.bicepparam`. En esta ejecución mostró **11 recursos por crear**, sin cambios inesperados. En futuros despliegues puede mostrar `Modify` por propiedades calculadas por Azure; conviene revisar el detalle antes de aplicar cambios.
 
-## 6. Cambio de DNS (mas adelante, fase 4)
+## 6. Cambio de DNS (más adelante, fase 4)
 
-Despues de crear el bosque de AD, el DNS se cambia **en el codigo**, no a
-mano, para que el repositorio siga siendo la fuente de verdad. En
-`infra/main.bicepparam`:
+Una vez configurados los controladores de dominio, actualizar `infra/main.bicepparam`:
 
-```
+```bicep
 param dnsServersLim = ['10.0.0.100', '20.0.0.100']
 param dnsServersAqp = ['20.0.0.100', '10.0.0.100']
 ```
 
-Se vuelve a ejecutar el despliegue y se reinician las VMs para que
-tomen el nuevo DNS. Si se dejara el DNS a mano en el portal, el siguiente
-despliegue con `[]` lo revertiria.
+Luego se volverá a desplegar la configuración y se renovará el DNS de las VMs. **Todavía no corresponde hacerlo.**
 
 ## 7. Limpieza
 
+Para detener los cargos al terminar el laboratorio:
+
 ```bash
-az group delete -n $RG --yes --no-wait
+az group delete -n "$RG" --yes --no-wait
+az group exists -n "$RG"
 ```
 
-El Bastion y el NAT Gateway se cobran por hora mientras existan.
+La eliminación termina cuando `az group exists` devuelve `false`. **No quedó registrada aquí la confirmación final de borrado.**
 
 ## Resultado medido
 
-| Metrica | Valor |
-|---|---|
-| Despliegue completo (11 recursos) | 13 min 20 s segun Azure |
-| De ese tiempo, solo el Bastion | 12 min 37 s |
-| Peering `lim-to-aqp` y `aqp-to-lim` | Connected |
-| NAT Gateway | solo en `snet-lim-clients` |
+Se consultaron los tiempos que Azure registró para cada despliegue:
 
-El Bastion es ~95 % del tiempo: por eso A3 agrega el parametro `deployBastion`.
+```bash
+az deployment group list -g "$RG" \
+  --query "[].{Nombre:name,Estado:properties.provisioningState,Inicio:properties.timestamp,Duracion:properties.duration}" \
+  -o table
+```
+
+Para medir el segundo despliegue también se utilizó `time` antes del comando de la sección 5.
+
+| Métrica | Tiempo |
+|---|---:|
+| Despliegue completo | **13 min 21.69 s** |
+| Aprovisionamiento de Bastion | **12 min 34.82 s** |
+| Segunda ejecución sin cambios | **1 min 32.03 s** |
+
+**Conclusión:** la infraestructura de red se desplegó y las verificaciones de configuración fueron correctas. Bastion concentró la mayor parte del tiempo de aprovisionamiento. La siguiente etapa será crear las VMs y configurar Active Directory.
