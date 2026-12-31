@@ -33,7 +33,7 @@ Seguimiento detallado en [docs/plan-de-avance.md](docs/plan-de-avance.md).
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Repositorio y diagrama de arquitectura | Hecho |
-| 2 | Bicep de red: VNets, subnets, NSGs, peering, NAT, Bastion | Codigo listo, falta validar en Azure |
+| 2 | Bicep de red: VNets, subnets, NSGs, peering, NAT, Bastion | Hecho |
 | 3 | Bicep de VMs y Key Vault | Pendiente |
 | 4 | Scripts de AD: bosque, segundo DC, Sites, Site Link | Pendiente |
 | 5 | Prueba de caida de DC-LIM-01 con tiempos medidos | Pendiente |
@@ -45,7 +45,8 @@ Se completara con datos reales al terminar las fases 4 y 5:
 
 | Metrica | Valor |
 |---|---|
-| Tiempo de despliegue completo | _por medir_ |
+| Tiempo de despliegue de la red, primera vez (con Bastion) | 13 min 20 s |
+| Tiempo de redespliegue sin cambios | 1 min 30 s |
 | Costo por hora del entorno | _por medir_ |
 | Tiempo de recuperacion tras apagar DC-LIM-01 | _por medir_ |
 
