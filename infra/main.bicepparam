@@ -11,9 +11,8 @@ param deployBastion = bool(readEnvironmentVariable('DEPLOY_BASTION', 'true'))
 param adminPassword = readEnvironmentVariable('ADMIN_PASSWORD')
 param deployerObjectId = readEnvironmentVariable('DEPLOYER_OBJECT_ID')
 
-// Fase de red y VMs: dejar vacio (DNS de Azure).
-// Despues de crear el bosque de AD, cambiar a:
-//   param dnsServersLim = ['10.0.0.100', '20.0.0.100']
-//   param dnsServersAqp = ['20.0.0.100', '10.0.0.100']
-param dnsServersLim = []
-param dnsServersAqp = []
+// DNS de las VNets. Por defecto usa el DNS de Azure.
+// configure-ad.sh establece los valores durante cada etapa.
+param dnsServersLim = json(readEnvironmentVariable('DNS_LIM', '[]'))
+param dnsServersAqp = json(readEnvironmentVariable('DNS_AQP', '[]'))
+
