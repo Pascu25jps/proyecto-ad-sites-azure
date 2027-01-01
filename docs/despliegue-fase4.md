@@ -1,221 +1,108 @@
-# Despliegue de la fase 4 (Active Directory)
+# Despliegue de la fase 4 (Active Directory por script)
 
-Se configurará el dominio `corp.andina.example` (`ANDINA`) con dos controladores de dominio, DNS y un Site por sede. Se utilizarán las cuatro VMs de la fase 3.
+Convierte el laboratorio manual en un proceso repetible: bosque, segundo DC,
+Sites, subnets, Site Link y union de los clientes, sin pasos manuales.
 
-## Estado de validación
+## Estado de validacion
 
-**Pendiente de ejecución en Azure.** Los scripts están incorporados al repositorio, pero todavía no se han probado en las VMs.
-
-- Dominio: `corp.andina.example`.
-- Controlador principal: `DC-LIM-01` (`10.0.0.100`).
-- Controlador adicional: `DC-AQP-01` (`20.0.0.100`).
-- Sites: `LIM-HQ` y `AQP-BRANCH`.
-- Clientes: `PC-LIM-01` y `PC-AQP-01`.
+El codigo pasa la validacion de sintaxis (PowerShell y bash) y el flujo se probo
+con un `az` simulado. **Todavia no se ha ejecutado contra las VMs reales**:
+actualizar esta seccion con los tiempos medidos cuando se valide.
 
 ## Requisitos
 
-- Azure Cloud Shell (Bash) para desplegar y verificar Azure.
-- Azure Bastion para ejecutar PowerShell elevado dentro de cada VM.
-- Scripts de `scripts/ad/` disponibles en las VMs correspondientes.
-- Credenciales de administración del dominio, sin guardarlas en el repositorio.
+- Fases 2 y 3 desplegadas (`./scripts/deploy.sh`) con las 4 VMs en `VM running`.
+- Repositorio actualizado en Cloud Shell (`git pull`).
 
-Como el laboratorio anterior fue eliminado, primero se debe reconstruir la infraestructura.
+## 1. Ejecutar
 
-## 1. Desplegar
-
-Desde la raíz del repositorio en Cloud Shell:
+Solo la configuracion de AD (con la infraestructura ya desplegada):
 
 ```bash
-bash scripts/deploy.sh
+cd ~/proyecto-ad-sites-azure
+./scripts/configure-ad.sh
 ```
 
-Comprobar las VMs y los peerings:
+Todo desde cero, un solo comando (Azure y AD):
+
+```bash
+./scripts/up.sh
+```
+
+## Que hace, etapa por etapa
+
+| Etapa | Accion | Donde |
+|---|---|---|
+| 1 | Instalar AD DS y DNS | DC-LIM-01 y DC-AQP-01 |
+| 2 | Crear el bosque `corp.andina.example` y reiniciar | DC-LIM-01 |
+| 3 | DNS de las VNets = DC de Lima (redespliegue de Bicep) y reinicio | DC-AQP-01 |
+| 4 | Unir DC-AQP-01 al dominio y reiniciar | DC-AQP-01 |
+| 5 | Promover DC-AQP-01 a controlador y reiniciar | DC-AQP-01 |
+| 6 | DNS final: cada sede usa su DC primero (redespliegue de Bicep) y reinicio | las 4 VMs |
+| 7 | Esperar a que se vean los 2 DCs; crear Sites, subnets y Site Link; mover los DCs | DC-LIM-01 |
+| 8 | Forwarder DNS hacia 168.63.129.16 | ambos DCs |
+| 9 | Unir PC-LIM-01 y PC-AQP-01 al dominio, reiniciar y forzar la replicacion | clientes y DC-LIM-01 |
+
+Resultado esperado en AD:
+
+| Elemento | Valor |
+|---|---|
+| Sites | `LIM-HQ` y `AQP-BRANCH` |
+| Subnets | `10.0.0.0/24` y `10.0.2.0/24` en `LIM-HQ`; `20.0.0.0/24` en `AQP-BRANCH` |
+| Site Link | `LIM-HQ-to-AQP-BRANCH`, costo 100, cada 15 min |
+| DCs | DC-LIM-01 en `LIM-HQ`, DC-AQP-01 en `AQP-BRANCH` |
+
+## 2. Verificar
 
 ```bash
 RG=rg-andina-adsites
 
-az vm list -g "$RG" -d \
-  --query "[].{VM:name,Estado:powerState,IPprivada:privateIps,IPpublica:publicIps}" -o table
+az vm run-command invoke -g $RG -n DC-LIM-01 --command-id RunPowerShellScript --scripts "
+Write-Output '--- SUBNETS ---'
+Get-ADReplicationSubnet -Filter * | ForEach-Object { \$_.Name + ' -> ' + \$_.Site }
+Write-Output '--- DCs ---'
+Get-ADDomainController -Filter * | ForEach-Object { \$_.Name + ' -> ' + \$_.Site }
+Write-Output '--- SITE LINK ---'
+Get-ADReplicationSiteLink -Filter * | ForEach-Object { \$_.Name + ' | Cost=' + \$_.Cost + ' | Sites=' + (\$_.SitesIncluded -join ',') }
+repadmin /replsummary" --query "value[0].message" -o tsv
 
-az network vnet peering list -g "$RG" --vnet-name vnet-lim-prod \
-  --query "[].{Nombre:name,Estado:peeringState}" -o table
-
-az network vnet peering list -g "$RG" --vnet-name vnet-aqp-prod \
-  --query "[].{Nombre:name,Estado:peeringState}" -o table
+for pc in PC-LIM-01 PC-AQP-01; do
+  az vm run-command invoke -g $RG -n $pc --command-id RunPowerShellScript \
+    --scripts "(Get-CimInstance Win32_ComputerSystem).Domain; nltest /dsgetsite" \
+    --query "value[0].message" -o tsv
+done
 ```
 
-**Esperado:** cuatro VMs `Running`, sin IP pública y peering `Connected` en ambos sentidos. **Resultado real:** pendiente.
+Esperado: PC-LIM-01 devuelve `corp.andina.example` y `LIM-HQ`; PC-AQP-01 devuelve
+`corp.andina.example` y `AQP-BRANCH`. La replicacion no debe mostrar fallos.
 
-## 2. Crear el dominio en Lima
+El script fuerza la replicacion al final (`repadmin /syncall /AdeP`). Aun asi, si una cuenta
+de PC no se ve de inmediato desde el otro DC, puede tardar hasta 15 minutos: es la
+replicacion entre Sites, no un error.
 
-Ingresar a `DC-LIM-01` mediante Bastion. En PowerShell como administrador, desde la carpeta que contiene los scripts:
+## 3. Idempotencia
 
-```powershell
-.\01-primary-dc.ps1
-```
+Volver a ejecutar `./scripts/configure-ad.sh` no debe cambiar nada. Cada etapa debe
+mostrar `SKIP`, `ya existe` o `ya esta`. Anotar el tiempo.
 
-El script instala AD DS y DNS, solicita la contraseña DSRM y crea el bosque. La VM se reinicia.
+## Si algo falla
 
-Después del reinicio, validar DNS:
-
-```powershell
-.\01b-primary-dns.ps1
-Get-ADDomain | Select-Object DNSRoot,NetBIOSName
-Resolve-DnsName '_ldap._tcp.dc._msdcs.corp.andina.example' -Type SRV -Server 127.0.0.1
-```
-
-**Esperado:** dominio `corp.andina.example`, NetBIOS `ANDINA` y registros SRV de AD. **Resultado real:** pendiente.
-
-## 3. Configurar DNS temporal
-
-Mientras exista únicamente el controlador de Lima, actualizar `infra/main.bicepparam` para usar temporalmente **solo** `10.0.0.100` como DNS en ambas VNets:
-
-```bicep
-param dnsServersLim = ['10.0.0.100']
-param dnsServersAqp = ['10.0.0.100']
-```
-
-Aplicar los cambios desde Cloud Shell:
-
-```bash
-bash scripts/deploy.sh
-```
-
-Reiniciar o renovar la configuración de red de las VMs que deban adoptar el nuevo DNS. En `DC-AQP-01`, comprobar:
-
-```powershell
-Get-DnsClientServerAddress -AddressFamily IPv4
-Resolve-DnsName '_ldap._tcp.dc._msdcs.corp.andina.example' -Type SRV
-```
-
-**Esperado:** resolución mediante `10.0.0.100`. **Resultado real:** pendiente.
-
-## 4. Configurar controlador de Arequipa
-
-En `DC-AQP-01`, PowerShell elevado:
-
-```powershell
-.\02a-join-secondary.ps1
-```
-
-El script solicita credenciales del dominio, une el servidor a `corp.andina.example` y lo reinicia.
-
-Después del reinicio:
-
-```powershell
-.\02b-promote-secondary.ps1
-```
-
-El script solicita credenciales y contraseña DSRM, instala AD DS/DNS y promueve el segundo DC. La VM se reinicia nuevamente.
-
-**Esperado:** `DC-AQP-01` incorporado como controlador adicional. **Resultado real:** pendiente.
-
-## 5. Configurar Sites y DNS definitivo
-
-En un controlador de dominio, con PowerShell elevado:
-
-```powershell
-.\03-ad-sites.ps1
-```
-
-| Site | Subredes |
-|---|---|
-| `LIM-HQ` | `10.0.0.0/24`, `10.0.2.0/24` |
-| `AQP-BRANCH` | `20.0.0.0/24` |
-
-Site Link: `LIM-HQ-to-AQP-BRANCH`, costo `100`, frecuencia `15 min`.
-
-Cuando ambos DC resuelvan DNS y repliquen correctamente, configurar los DNS definitivos en `infra/main.bicepparam`:
-
-```bicep
-param dnsServersLim = ['10.0.0.100', '20.0.0.100']
-param dnsServersAqp = ['20.0.0.100', '10.0.0.100']
-```
-
-Aplicar con:
-
-```bash
-bash scripts/deploy.sh
-```
-
-Actualizar la configuración DNS en las VMs mediante renovación de red o reinicio, según corresponda.
-
-**Resultado real:** pendiente.
-
-## 6. Unir las PCs al dominio
-
-Ejecutar en `PC-LIM-01` y `PC-AQP-01`, cada una desde PowerShell elevado:
-
-```powershell
-.\04-join-pc.ps1
-```
-
-Después de cada reinicio, verificar en ambas PCs:
-
-```powershell
-nltest /dsgetsite
-nltest /dsgetdc:corp.andina.example
-Test-ComputerSecureChannel
-```
-
-**Esperado:** `PC-LIM-01` en `LIM-HQ`, `PC-AQP-01` en `AQP-BRANCH` y canal seguro `True`. **Resultado real:** pendiente.
-
-## 7. Verificar
-
-En un controlador de dominio, PowerShell elevado:
-
-```powershell
-.\05-validate-ad.ps1
-repadmin /replsummary
-repadmin /showrepl /errorsonly
-dcdiag /test:Advertising /test:DNS /test:Replications
-```
-
-| Prueba | Resultado esperado | Resultado real |
+| Sintoma | Causa probable | Que hacer |
 |---|---|---|
-| Bosque y dominio | `corp.andina.example` | Pendiente |
-| Controladores | 2 DC disponibles | Pendiente |
-| DNS | Registros SRV en ambos DC | Pendiente |
-| Replicación | Sin errores | Pendiente |
-| Sites y subredes | Lima y Arequipa correctos | Pendiente |
-| PCs unidas | Ambas en el dominio | Pendiente |
-| Resiliencia | Arequipa autentica sin DC-LIM-01 | Pendiente (fase 5) |
-
-La prueba de caída del controlador principal se documentará en la fase 5.
-
-## 8. Destruir
-
-Solo al terminar las pruebas y guardar las evidencias:
-
-```bash
-bash scripts/destroy.sh
-```
-
-El script elimina el grupo de recursos y purga el Key Vault. **La purga es irreversible.** No se ha ejecutado en esta fase.
+| `SCRIPT_ERROR: ...` | Un cmdlet fallo; el mensaje indica cual | Corregir y volver a ejecutar: las etapas hechas se omiten |
+| `Tiempo agotado esperando a <VM>` | La VM no volvio tras un reinicio | Revisar *Boot diagnostics* de esa VM en el portal |
+| Falla la union al dominio | La VM no resuelve el dominio | `Resolve-DnsName corp.andina.example` en la VM; reiniciarla para renovar el DNS |
+| `Access denied` en Sites | Credenciales o replicacion incompleta | Repetir la etapa 7 despues de unos minutos |
 
 ## Decisiones de esta fase
 
-| Decisión | Motivo |
-|---|---|
-| Un dominio y dos controladores | Centralizar identidades y mantener servicio en ambas sedes |
-| DNS de AD en cada VNet | Permitir localizar los controladores de dominio |
-| Un Site por sede | Asociar clientes y controladores según su red |
-| PowerShell por etapas | Validar cada promoción y reinicio antes de avanzar |
-
-## Costos medidos
-
-Pendiente de medir con Azure Cost Management, filtrado por `rg-andina-adsites`. La infraestructura de la fase 3 fue eliminada antes de iniciar esta fase.
-
-## Resultado medido
-
-| Métrica | Valor |
-|---|---|
-| Tiempo de despliegue | Pendiente |
-| DCs configurados | Pendiente |
-| PCs unidas al dominio | Pendiente |
-| Replicación | Pendiente |
-| Costo registrado | Pendiente |
-
-**Fase 4: pendiente de ejecución y validación en Azure.**
-
-> Los scripts requieren sesiones interactivas por Bastion: `Get-Credential` y `Read-Host -AsSecureString` no deben ejecutarse esperando interacción mediante Azure Run Command. No ejecutar todos los scripts de una sola vez.
+| # | Decision | Motivo | Compromiso aceptado |
+|---|---|---|---|
+| 18 | El reinicio se programa con `shutdown /r /t 20` en vez de `-Restart` | `run-command` alcanza a devolver el resultado antes de que la VM caiga | Hay que esperar el reinicio desde fuera |
+| 19 | Cada script es idempotente (`SKIP` si ya esta hecho) | Permite reintentar tras un fallo sin reconstruir todo | Mas codigo de comprobacion |
+| 20 | Pausa tras cada reinicio y esperas activas | Sin la pausa se lee el estado previo al reinicio y se da por listo | Unos 75 s fijos por reinicio |
+| 21 | Los cmdlets de AD llevan credenciales explicitas | `run-command` corre como SYSTEM, que no siempre puede escribir en la configuracion de AD | La credencial viaja como parametro |
+| 22 | El DNS de las VNets se cambia con dos redespliegues de Bicep | El repositorio sigue siendo la fuente de verdad | Cada redespliegue suma 1 a 2 minutos |
+| 23 | La contrasena viaja como parametro de `run-command` | Es lo que permite automatizar sin Bastion | Queda en el historial de la extension de la VM; mejora: identidad administrada que lea el Key Vault (bloque B) |
+| 24 | `deploy.sh` conserva el DNS que ya tienen las VNets | Un redespliegue normal no debe devolverlas al DNS de Azure y romper el dominio | Para cambiar el DNS hay que indicarlo (`DNS_LIM`, `DNS_AQP`) |
+| 25 | En la etapa 6 se reinician tambien los DCs | Un DC solo toma su lista de DNS al renovar la concesion; sin esto queda con un solo servidor y la prueba de caida de DC-LIM-01 (fase 5) no seria valida | 2 reinicios mas (unos 3 min) |
