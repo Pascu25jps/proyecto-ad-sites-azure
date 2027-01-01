@@ -1,79 +1,88 @@
-# AD multi-sitio en Azure: Lima y Arequipa
 
-Caso de **Andina Logistica** (empresa ficticia, dominio `corp.andina.example`).
-Infraestructura de una empresa con dos sedes: red en Azure en dos regiones,
-Active Directory con un Site por sede y salida a internet controlada.
+# Azure Security Lab — Active Directory y seguridad de infraestructura
 
-> Estado: **en construccion** (ver tabla de fases).
+Laboratorio de ciberseguridad en Microsoft Azure basado en **Andina Logística**, una empresa ficticia con sedes en Lima y Arequipa.
 
-## Problema que resuelve
+El proyecto busca implementar una infraestructura de identidad centralizada y evaluar controles de seguridad de red, acceso administrativo, gestión de credenciales y disponibilidad de servicios.
 
-Una empresa con sedes en Lima y Arequipa necesita:
+**Enfoque:** Cloud Security · Identity & Access Management (IAM) · Network Security · Infrastructure as Code
 
-- Una identidad centralizada (un solo dominio).
-- Que cada sede autentique contra su propio controlador de dominio.
-- Que la caida de una sede no deje sin servicio a la otra.
-- Acceso administrativo sin exponer RDP a internet.
-- Salida a internet solo para los equipos que la necesitan.
+## Objetivo
+
+Diseñar, desplegar y validar una infraestructura empresarial de dos sedes aplicando controles de seguridad para reducir la exposición de los servidores y proteger los servicios de identidad.
+
+El laboratorio contempla un dominio Active Directory con dos controladores, segmentación de red, administración mediante Azure Bastion y pruebas de conectividad, replicación y continuidad operativa.
 
 ## Arquitectura
 
-Diagramas, plan de direccionamiento y decisiones de diseno en
-[docs/arquitectura.md](docs/arquitectura.md).
+| Sede | Región Azure | Equipos | Red |
+|---|---|---|---|
+| Lima | Brazil South | DC-LIM-01, PC-LIM-01 | 10.0.0.0/16 |
+| Arequipa | Chile Central | DC-AQP-01, PC-AQP-01 | 20.0.0.0/16 |
 
-## Tecnologias
+Dominio previsto: `corp.andina.example`
 
-Azure (VNets, peering, Bastion, NAT Gateway, Key Vault), Bicep,
-PowerShell, Active Directory Domain Services, DNS.
+Documentación y diagramas: [Arquitectura](docs/arquitectura.md).
 
-Seguimiento detallado en [docs/plan-de-avance.md](docs/plan-de-avance.md).
+## Controles de seguridad
 
-## Fases
-
-| Fase | Contenido | Estado |
-|---|---|---|
-| 1 | Repositorio y diagrama de arquitectura | Hecho |
-| 2 | Bicep de red: VNets, subnets, NSGs, peering, NAT, Bastion | Hecho (validado en Azure) |
-| 3 | Bicep de VMs y Key Vault | Hecho (desplegado y validado en Azure) |
-| 4 | Scripts de AD: bosque, segundo DC, Sites, Site Link | Pendiente |
-| 5 | Prueba de caida de DC-LIM-01 con tiempos medidos | Pendiente |
-| 6 | Video de la demo y resultados | Pendiente |
-
-Evidencia de despliegue: [fase 2 (red)](docs/despliegue-fase2.md) y
-[fase 3 (VMs y Key Vault)](docs/despliegue-fase3.md).
-
-## Resultados medidos
-
-| Metrica | Valor |
+| Control | Implementación |
 |---|---|
-| Tiempo de despliegue de la red (con Bastion) | 13 min 21.69 s (Bastion: 12 min 34.82 s) |
-| Despliegue de infraestructura con 4 VMs y Key Vault (fase 3) | 14 min 16.536 s |
-| Segundo despliegue de fase 3 | 1 min 32.950 s; 4 VMs sin recrear |
-| Estado de la infraestructura | 4 VMs Running, Key Vault y Bastion validados; peering Connected |
-| Costo inicial registrado | USD 0.20, provisional al 31/12/2026 |
-| Tiempo de despliegue completo (red, VMs y AD) | _por medir (fase 4)_ |
-| Costo por hora del entorno | _por medir_ |
-| Tiempo de recuperacion tras apagar DC-LIM-01 | _por medir_ |
+| Aislamiento de servidores | Máquinas virtuales sin IP pública |
+| Acceso administrativo | Azure Bastion Basic |
+| Control de tráfico | Network Security Groups (NSG) |
+| Gestión de secretos | Azure Key Vault |
+| Salida controlada a internet | NAT Gateway en la subred de clientes de Lima |
+| Restricción de servicios | Pruebas de bloqueo RDP y filtrado SMB |
+| Infraestructura reproducible | Bicep y scripts PowerShell |
 
-## Estructura
+## Tecnologías
 
-```
-.
-├── README.md
-├── docs/
-│   ├── arquitectura.md
-│   ├── despliegue-fase2.md
-│   ├── despliegue-fase3.md
-│   └── plan-de-avance.md
-├── infra/            Bicep (red, VMs, Key Vault)
-│   ├── main.bicep
-│   ├── main.bicepparam
-│   └── modules/      red, NSG, peering, Bastion, Key Vault y VMs
-└── scripts/          Despliegue, limpieza y configuracion de AD
-```
+Microsoft Azure · Windows Server 2022 · Active Directory Domain Services · DNS · Azure Bastion · Azure Key Vault · Azure Networking · Bicep · PowerShell · Azure CLI · GitHub
 
-## Seguridad
+## Fases del proyecto
 
-- No hay contrasenas ni IDs de suscripcion en este repositorio.
-- Las VMs no tienen IP publica; el acceso administrativo probado fue por Bastion.
-- Los archivos de parametros locales estan excluidos por `.gitignore`.
+| Fase | Implementación | Estado |
+|---|---|---|
+| 1 | Diseño y arquitectura | Completada |
+| 2 | Redes, NSG, peering y Bastion | Validada en Azure |
+| 3 | Máquinas virtuales y Key Vault | Validada en Azure |
+| 4 | AD DS, DNS, Sites y unión al dominio | Scripts preparados; pruebas pendientes |
+| 5 | Pruebas de resiliencia y caída del DC principal | Pendiente |
+| 6 | Demostración y documentación final | Pendiente |
+
+*La infraestructura utilizada para las fases 2 y 3 fue eliminada tras las pruebas para controlar los costos del laboratorio.*
+
+## Evidencias y resultados
+
+| Prueba | Resultado |
+|---|---|
+| Despliegue de infraestructura con 4 VMs | 14 min 16.536 s |
+| Segundo despliegue | 1 min 32.950 s |
+| Idempotencia | 4 VMs sin recreación |
+| Comunicación entre VNets | Peering Connected |
+| Acceso administrativo por Bastion | Exitoso en DC-LIM-01 |
+| RDP directo entre sedes | Bloqueado |
+| SMB desde origen autorizado | Permitido |
+| SMB desde origen no autorizado | Bloqueado |
+| Credencial administrativa | Almacenada en Key Vault |
+| Consumo inicial registrado | USD 0.20, provisional |
+
+Los resultados corresponden a pruebas realizadas durante la fase 3. Las validaciones de AD DS y resiliencia se documentarán cuando se ejecuten.
+
+## Documentación técnica
+
+- [Arquitectura y direccionamiento](docs/arquitectura.md)
+- [Despliegue de redes — Fase 2](docs/despliegue-fase2.md)
+- [Despliegue de VMs y Key Vault — Fase 3](docs/despliegue-fase3.md)
+- [Plan de avance](docs/plan-de-avance.md)
+
+## Aprendizajes técnicos
+
+Este proyecto permite practicar diseño de redes privadas en Azure, gestión de accesos administrativos, protección de credenciales, automatización de infraestructura y validación de controles de seguridad.
+
+Las siguientes etapas permitirán ampliar las pruebas hacia administración de identidades, replicación de Active Directory y continuidad de servicios ante fallos.
+
+## Seguridad del repositorio
+
+No se publican contraseñas ni credenciales de acceso. Los valores sensibles se gestionan fuera del código fuente y los parámetros locales se excluyen del control de versiones.
