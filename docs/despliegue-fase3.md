@@ -170,7 +170,7 @@ az vm run-command invoke \
 
 El puerto 445 de `DC-AQP-01` estaba escuchando, pero las reglas de entrada SMB estaban deshabilitadas.
 
-Se creó una regla en Windows Firewall y posteriormente se restringió a los equipos utilizados en las pruebas:
+Primero se creó la regla en Windows Firewall para las redes de Lima y Arequipa:
 
 ```powershell
 New-NetFirewallRule `
@@ -179,8 +179,16 @@ New-NetFirewallRule `
   -Action Allow `
   -Protocol TCP `
   -LocalPort 445 `
-  -RemoteAddress 10.0.0.100,20.0.0.10 `
+  -RemoteAddress 10.0.0.0/16,20.0.0.0/16 `
   -Profile Any
+```
+
+Después de comprobar la conectividad, se restringió a las IPs de los equipos autorizados:
+
+```powershell
+Get-NetFirewallRule -DisplayName "LAB-AD-SMB-445" |
+  Get-NetFirewallAddressFilter |
+  Set-NetFirewallAddressFilter -RemoteAddress 10.0.0.100,20.0.0.10
 ```
 
 Resultado: conexión autorizada desde `DC-LIM-01` y bloqueo confirmado desde `PC-LIM-01`.
@@ -235,15 +243,12 @@ La purga es irreversible. No se ejecutó durante esta fase.
 
 ## Decisiones de esta fase
 
-| # | Decisión | Motivo |
-|---|---|---|
-| 13 | Contraseña generada por script y almacenada en Key Vault | Evitar secretos en GitHub |
-| 14 | Key Vault con políticas de acceso | Compatible con los permisos disponibles |
-| 15 | Bastion Basic | Administrar VMs sin IP pública |
-| 16 | `deployBastion` configurable | Permitir sesiones de prueba sin Bastion |
-| 17 | Discos y NICs con `deleteOption: Delete` | Evitar recursos huérfanos |
-| 18 | SMB restringido por IP | Limitar el acceso a los equipos autorizados |
-| 19 | Segundo despliegue sin recrear VMs | Comprobar idempotencia |
+| Decisión | Motivo |
+|---|---|
+| VMs sin IP pública | Evitar la exposición directa a internet. |
+| Azure Bastion Basic | Administrar los servidores sin habilitar RDP público. |
+| Contraseñas en Key Vault | Evitar almacenar credenciales en el repositorio. |
+| Infraestructura con Bicep | Automatizar el despliegue y facilitar su reproducción. |
 
 ## Costos medidos
 

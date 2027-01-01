@@ -9,7 +9,7 @@ marca como hecho cuando cumple su criterio de terminado.
 
 | Bloque | Objetivo | Puntos | Horas est. | Estado |
 |---|---|---|---|---|
-| A | Base como codigo | A1 a A4 | 9 a 16 | En curso |
+| A | Base como codigo | A1 a A4 | 9 a 16 | En curso (A1-A3 hechos) |
 | B | Prevenir (NIST: Proteger) | B1 a B3 | 3 a 5 | Pendiente |
 | C | Detectar (NIST: Detectar) | C1 a C3 | 6 a 10 | Pendiente |
 | D | Responder y recuperar | D1 a D4 | 12 a 17 | Pendiente |
@@ -17,24 +17,26 @@ marca como hecho cuando cumple su criterio de terminado.
 | F | Automatizar y presentar | F1 a F4 | 12 a 19 | Pendiente |
 | | **Total** | | **48 a 77** | |
 
-Las horas son una estimacion; se recalibran tras terminar A2.
+Las horas son estimaciones y pueden ajustarse con las mediciones reales.
 
-## Sesiones (el entorno se destruye al terminar cada una)
+## Sesiones
 
 | Sesion | Puntos | Costo en Azure | Estado |
 |---|---|---|---|
-| 1 | A1 y bloque E (edicion) | Ninguno | [~] A1 hecho |
-| 2 | A2 | Bajo | [ ] |
-| 3 | A3, A4 y bloque B | Medio | [ ] |
+| 1 | A1 y bloque E (edicion) | Ninguno | [x] A1 hecho; E pendiente |
+| 2 | A2 | Bajo | [x] |
+| 3 | A3, A4 y bloque B | Medio | [~] A3 hecho; A4 y B pendientes |
 | 4 | Bloque C | Medio | [ ] |
 | 5 | Bloque D y F1 | Medio | [ ] |
 | 6 | F2 a F4 | Bajo | [ ] |
 
+**Nota:** el entorno permanece desplegado para continuar con la fase 4. El costo total aun esta pendiente de actualizacion en Azure.
+
 ## Bloque A: Base
 
 - [x] **A1** Renombrar con la empresa ficticia. *Terminado cuando:* no queda ningun nombre viejo y el Bicep compila.
-- [ ] **A2** Desplegar y validar la red. *Terminado cuando:* peering `Connected` en ambos sentidos y un segundo despliegue sin cambios.
-- [ ] **A3** VMs y Key Vault. *Terminado cuando:* 4 VMs sin IP publica y con la contrasena tomada de Key Vault.
+- [x] **A2** Desplegar y validar la red. *Terminado cuando:* peering `Connected` en ambos sentidos y un segundo despliegue sin cambios.
+- [x] **A3** VMs y Key Vault. *Terminado cuando:* 4 VMs sin IP publica y con la contrasena tomada de Key Vault.
 - [ ] **A4** AD por script. *Terminado cuando:* un comando deja dominio, Sites y las 4 VMs unidas.
 
 ## Bloque B: Prevenir
@@ -90,8 +92,11 @@ Se completan con valores reales. Si no se midio, se deja en blanco.
 
 | Dato | Valor | Fecha | Punto |
 |---|---|---|---|
-| Tiempo de despliegue de la red | | | A2 |
-| Tiempo de despliegue completo | | | A4 |
+| Tiempo de despliegue de la red | 13 min 21.69 s | 31/12/2026 | A2 |
+| Tiempo de despliegue de infraestructura con VMs y Key Vault | 14 min 16.536 s | 31/12/2026 | A3 |
+| Segundo despliegue de fase 3 | 1 min 32.950 s; 4 VMs sin recrear | 31/12/2026 | A3 |
+| Tiempo de despliegue completo (incluido AD) | | | A4 |
+| Costo inicial registrado (no es costo por hora) | USD 0.20 provisional | 31/12/2026 | A3 |
 | Costo por hora del entorno | | | A4 |
 | Recuperacion tras apagar DC (3 mediciones) | | | D1 |
 | Puntaje de postura antes / despues | | | C3 |
@@ -106,4 +111,6 @@ Recortar en este orden: D2, C3, F2, B1.
 
 | Fecha | Punto | Nota |
 |---|---|---|
-| | A1 | Renombrado aplicado; Bicep compila y pasa el linter |
+| 31/12/2026 | A1 | Renombrado aplicado; Bicep compila y pasa el linter |
+| 31/12/2026 | A2 | Red desplegada, peering Connected en ambos sentidos y segundo despliegue correcto |
+| 31/12/2026 | A3 | 4 VMs sin IP publica, Key Vault y Bastion validados; segundo despliegue sin recrear VMs |
