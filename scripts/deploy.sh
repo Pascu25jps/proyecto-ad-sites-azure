@@ -26,5 +26,22 @@ else
 fi
 export ADMIN_PASSWORD
 
+# DNS de las VNets. Si no se indica, se CONSERVA el que ya tienen: sin esto, un
+# redespliegue normal las devolveria al DNS de Azure y romperia el dominio de AD.
+# configure-ad.sh los define explicitamente en cada etapa (DNS_LIM / DNS_AQP).
+ENV_NAME="${ENV_NAME:-prod}"
+current_dns() { # $1 = nombre de la VNet; devuelve una lista JSON en una linea
+  local out
+  # Sin jq: el JSON de az se compacta quitando espacios y saltos de linea.
+  out="$(az network vnet show -g "$RG" -n "$1" --query 'dhcpOptions.dnsServers' -o json 2>/dev/null | tr -d ' \r\n' || true)"
+  case "$out" in
+    \[*\]) echo "$out" ;;   # lista valida, por ejemplo ["10.0.0.100","20.0.0.100"]
+    *)     echo '[]' ;;     # null, vacio o la VNet no existe todavia
+  esac
+}
+DNS_LIM="${DNS_LIM:-$(current_dns "vnet-lim-${ENV_NAME}")}"
+DNS_AQP="${DNS_AQP:-$(current_dns "vnet-aqp-${ENV_NAME}")}"
+export DNS_LIM DNS_AQP
+
 time az deployment group create -g "$RG" -f main.bicep -p main.bicepparam \
   --query "properties.outputs" -o json
